@@ -1,179 +1,258 @@
 # Backend Structure Document
 
-This document outlines the backend architecture, hosting, and infrastructure for the **codeguide-starter** project. It uses plain language so anyone can understand how the backend is set up and how it supports the application.
+This document outlines the backend architecture, database setup, API design, hosting, infrastructure, security, and maintenance strategies for the "Akademik-Connect" academic information system. It is written in everyday language so anyone can understand how the backend is organized and how its parts work together.
 
 ## 1. Backend Architecture
 
-- **Framework and Design Pattern**
-  - We use **Next.js API Routes** to handle all server-side logic. These routes live alongside the frontend code in the same repository, making development and deployment simpler.
-  - The backend follows a **layered pattern**:
-    1. **API Layer**: Receives requests (login, registration, data fetch).  
-    2. **Service Layer**: Contains the core business logic (user validation, password hashing).  
-    3. **Data Access Layer**: Talks to the database via a simple ORM (e.g., Prisma or TypeORM).
+**Overview**  
+The backend is built on a modern JavaScript/TypeScript stack using Next.js App Router. It follows a clear, modular structure:  
+- `app/` for routing and pages  
+- `components/` for reusable UI parts  
+- `lib/` for shared logic (e.g., authentication)  
+- `db/` for database connection and schema definitions
 
-- **Scalability**
-  - Stateless API routes can scale horizontally—new instances can spin up on demand.  
-  - We can add caching or a message queue (e.g., Redis or RabbitMQ) without changing the core code.
+**Design Patterns and Frameworks**  
+- **Next.js App Router**: File-based routing that supports nested layouts and route groups for different user roles (students, lecturers, admins).  
+- **Better Auth**: Handles sign-up, sign-in, session management, and will be extended for role-based access control (RBAC).  
+- **Drizzle ORM**: A type-safe ORM that maps TypeScript types to database tables, reducing runtime errors.  
+- **Docker & Docker Compose**: Containerize the app and database for consistent development and deployment.
 
-- **Maintainability**
-  - Code for each feature is grouped by route (authentication, dashboard).  
-  - A service layer separates complex logic from request handling.
-
-- **Performance**
-  - Lightweight Node.js handlers keep response times low.  
-  - Future use of database connection pooling and Redis for caching repeated queries.
+**Scalability, Maintainability, Performance**  
+- **Modular Structure**: Clear separation of concerns makes it easy to add new features without affecting unrelated parts.  
+- **Type Safety**: TypeScript plus Drizzle ORM catch many errors at compile time.  
+- **Containerization**: Scaling services or spinning up new instances is straightforward with Docker.  
+- **Caching & CDN (see Infrastructure)**: Improves response times under heavy load.
 
 ## 2. Database Management
 
-- **Database Choice**
-  - We recommend **PostgreSQL** for structured data and reliable transactions.  
-  - In-memory caching can be added later with **Redis** for session tokens or frequently read data.
+**Database Type**  
+- **Relational (SQL)**: We use PostgreSQL, which is well-suited for modeling academic data with complex relationships.
 
-- **Data Storage and Access**
-  - Use an ORM like **Prisma** or **TypeORM** to map JavaScript/TypeScript objects to database tables.
-  - Connection pooling ensures efficient use of database connections under load.
-  - Migrations track schema changes over time, keeping development, staging, and production in sync.
+**How Data Is Structured and Accessed**  
+- **Drizzle ORM**: Defines tables in TypeScript and generates SQL queries.  
+- **Connection Management**: A single database connection is exposed from `db/index.ts`, reused across server actions.  
+- **Migrations**: Handled via Drizzle’s migration tools, ensuring changes to the schema are versioned and reversible.
 
-- **Data Practices**
-  - Passwords are never stored in plain text—they are salted and hashed with **bcrypt** before saving.
-  - All outgoing data is typed and validated to prevent malformed records.
+**Data Management Practices**  
+- **Backups**: Regular automated backups via the hosting provider (e.g., AWS RDS snapshots).  
+- **Indexes**: Added on foreign keys and commonly queried columns (e.g., student_id, course_id) to speed up lookups.  
+- **Transactions**: Wrap multi-step operations (like validating and creating enrollments) in transactions to maintain data integrity.
 
 ## 3. Database Schema
 
-### Human-Readable Format
+Below is a human-readable overview of key tables and an SQL schema for PostgreSQL.
 
-- **Users**
-  - **id**: Unique identifier  
-  - **email**: User’s email address (unique)  
-  - **password_hash**: Securely hashed password  
-  - **created_at**: Account creation timestamp
+### Human-Readable Schema
 
-- **Sessions**
-  - **id**: Unique session record  
-  - **user_id**: Links to a user  
-  - **token**: Random string for authentication  
-  - **expires_at**: When the token stops working  
-  - **created_at**: When the session was created
-
-- **DashboardItems** *(optional for dynamic data)*
-  - **id**: Unique record  
-  - **title**: Item title  
-  - **content**: Item details  
-  - **created_at**: When the item was added
+- **users**: Holds common account info (email, password, role).  
+- **students**, **lecturers**, **admins**: Extend users with role-specific details.  
+- **courses**: Course code, name, credits, linked to a semester.  
+- **semesters**: Year, term, start/end dates.  
+- **schedules**: When and where a course takes place, who teaches it.  
+- **enrollments**: Records of students signing up for courses (KRS).  
+- **grades**: Numeric or letter grades tied to an enrollment.  
+- **announcements**: Messages posted by admins or lecturers.  
+- **alumni**: Graduation and post-campus info for former students.
 
 ### SQL Schema (PostgreSQL)
+
 ```sql
--- Users table
-CREATE TABLE users (
-  id SERIAL PRIMARY KEY,
-  email VARCHAR(255) UNIQUE NOT NULL,
-  password_hash VARCHAR(255) NOT NULL,
-  created_at TIMESTAMPTZ DEFAULT now()
+-- 1. Users
+drop table if exists grades, enrollments, schedules, courses, semesters, alumni, announcements, students, lecturers, admins, users cascade;
+create table users (
+  id               serial    primary key,
+  email            varchar(255) not null unique,
+  password_hash    varchar(255) not null,
+  role             varchar(50)  not null,
+  created_at       timestamp    default now(),
+  updated_at       timestamp    default now()
 );
 
--- Sessions table
-CREATE TABLE sessions (
-  id SERIAL PRIMARY KEY,
-  user_id INT REFERENCES users(id) ON DELETE CASCADE,
-  token VARCHAR(255) UNIQUE NOT NULL,
-  expires_at TIMESTAMPTZ NOT NULL,
-  created_at TIMESTAMPTZ DEFAULT now()
+-- 2. Role-specific tables
+create table students (
+  id               int references users(id) on delete cascade,
+  student_number   varchar(50) not null unique,
+  full_name        varchar(255) not null,
+  date_of_birth    date,
+  major            varchar(100),
+  primary key (id)
 );
 
--- Dashboard items table
-CREATE TABLE dashboard_items (
-  id SERIAL PRIMARY KEY,
-  title TEXT NOT NULL,
-  content TEXT,
-  created_at TIMESTAMPTZ DEFAULT now()
+create table lecturers (
+  id               int references users(id) on delete cascade,
+  lecturer_number  varchar(50) not null unique,
+  full_name        varchar(255) not null,
+  department       varchar(100),
+  primary key (id)
+);
+
+create table admins (
+  id               int references users(id) on delete cascade,
+  admin_number     varchar(50) not null unique,
+  full_name        varchar(255) not null,
+  primary key (id)
+);
+
+-- 3. Academic Tables
+create table semesters (
+  id               serial    primary key,
+  year             int       not null,
+  term             varchar(20) not null,
+  start_date       date      not null,
+  end_date         date      not null
+);
+
+create table courses (
+  id               serial    primary key,
+  code             varchar(20) not null unique,
+  name             varchar(255) not null,
+  description      text,
+  credits          int        not null,
+  semester_id      int        references semesters(id)
+);
+
+create table schedules (
+  id               serial    primary key,
+  course_id        int        references courses(id),
+  lecturer_id      int        references lecturers(id),
+  room             varchar(100),
+  day_of_week      varchar(10),
+  start_time       time,
+  end_time         time
+);
+
+create table enrollments (
+  id               serial    primary key,
+  student_id       int        references students(id),
+  course_id        int        references courses(id),
+  enrolled_at      timestamp  default now(),
+  unique(student_id, course_id)
+);
+
+create table grades (
+  id               serial    primary key,
+  enrollment_id    int        references enrollments(id) unique,
+  grade_value      varchar(5) -- e.g., A, B+, 3.75
+);
+
+-- 4. Other Tables
+create table announcements (
+  id               serial    primary key,
+  title            varchar(255) not null,
+  content          text      not null,
+  posted_by        int       references users(id),
+  posted_at        timestamp default now()
+);
+
+create table alumni (
+  id               serial    primary key,
+  student_id       int       references students(id) unique,
+  graduation_date  date,
+  current_status   text
 );
 ```  
 
 ## 4. API Design and Endpoints
 
-- **Approach**: We follow a **RESTful** style, grouping related endpoints under `/api` directories.
+We use a RESTful design under `app/api/`. Key endpoints include:
 
-- **Key Endpoints**
-  - `POST /api/auth/register`  
-    • Accepts `{ email, password }`  
-    • Creates a new user and issues a session token  
-  - `POST /api/auth/login`  
-    • Accepts `{ email, password }`  
-    • Verifies credentials and returns a session token  
-  - `POST /api/auth/logout`  
-    • Invalidates the session token on the server  
-  - `GET /api/dashboard/data`  
-    • Requires a valid session  
-    • Returns user-specific data or dashboard items  
+- **Authentication** (`/api/auth/...`)  
+  - Sign up, sign in, sign out, session check  
+  - Extended for RBAC in `lib/auth.ts`
 
-- **Communication**
-  - Frontend sends JSON requests; backend replies with JSON and appropriate HTTP status codes.  
-  - Protected routes check for a valid session token (in cookies or Authorization header).
+- **Users & Roles** (`/api/users`)  
+  - Get or update profile  
+  - List users (admin only)
+
+- **Students** (`/api/students`)  
+  - CRUD student records  
+  - Fetch student-specific data (e.g., KRS, transcripts)
+
+- **Lecturers** (`/api/lecturers`)  
+  - CRUD lecturer records  
+  - Fetch teaching schedules
+
+- **Courses & Semesters** (`/api/courses`, `/api/semesters`)  
+  - List or create courses and semesters
+
+- **Schedules** (`/api/schedules`)  
+  - Read/write schedules for courses
+
+- **Enrollments (KRS)** (`/api/enrollments`)  
+  - Students enroll or drop courses  
+  - Server-side validation for prerequisites and credit limits
+
+- **Grades** (`/api/grades`)  
+  - Lecturers assign or update grades
+
+- **Announcements** (`/api/announcements`)  
+  - Post, list, or delete campus announcements
+
+- **Chatbot** (`/api/chatbot`)  
+  - Proxy requests to an external AI service for student queries
+
+Each endpoint uses Next.js server actions or route handlers, and returns JSON responses with clear status codes and messages.
 
 ## 5. Hosting Solutions
 
-- **Cloud Provider**:  
-  - **Vercel** (recommended) offers seamless Next.js deployments, auto-scaling, and built-in CDN.  
-  - Alternatively, **Netlify** or any Node.js-capable host will work.
+**Cloud Provider**  
+- **Frontend/Backend**: Vercel (ideal for Next.js), or AWS Elastic Container Service (ECS) with Fargate for containers.  
+- **Database**: AWS RDS for PostgreSQL or Google Cloud SQL.
 
-- **Benefits**
-  - **Reliability**: Global servers and failover across regions.  
-  - **Scalability**: Auto-scale serverless functions based on traffic.  
-  - **Cost-Effectiveness**: Pay-per-use model means low cost for small projects.
+**Benefits**  
+- **Reliability**: Managed services offer automatic failover and backups.  
+- **Scalability**: Auto-scaling containers or serverless functions handle traffic spikes.  
+- **Cost-effectiveness**: Pay-as-you-go pricing, combined with rightsizing of resources.
 
 ## 6. Infrastructure Components
 
-- **Load Balancer**
-  - Provided by the hosting platform—distributes API requests across function instances.
+- **Load Balancer**: AWS Application Load Balancer (or Vercel’s built-in) distributes traffic across instances.  
+- **Caching**: Redis (hosted via AWS ElastiCache) for session storage, rate limiting, and query caching.  
+- **CDN**: Vercel CDN or Cloudflare for static assets (JS, CSS, images), reducing latency worldwide.  
+- **Container Registry**: Docker Hub or AWS ECR for storing Docker images.  
 
-- **CDN (Content Delivery Network)**
-  - Vercel’s global edge network caches static assets (CSS, JS, images) for faster page loads.
-
-- **Caching**
-  - **Redis** (optional) for session storage or caching dashboard queries to reduce database load.
-
-- **Object Storage**
-  - For file uploads or backups, integrate with AWS S3 or similar services.
-
-- **Message Queue**
-  - In future, use **RabbitMQ** or **Kafka** for background tasks (e.g., email notifications).
+These elements work together to ensure fast, reliable responses. For example, static assets served from a CDN, authenticated requests load-balance to healthy containers, and repeated database queries are cached in Redis.
 
 ## 7. Security Measures
 
-- **Authentication & Authorization**
-  - Passwords hashed with **bcrypt** and salted.  
-  - Session tokens stored in secure, HttpOnly cookies or Authorization headers.  
-  - Protected endpoints verify tokens before proceeding.
+- **Authentication & Authorization**  
+  - Better Auth for secure login flows.  
+  - Role-Based Access Control (RBAC) in middleware (`lib/auth.ts`) to guard pages and API routes.
 
-- **Data Encryption**
-  - **HTTPS/TLS** encrypts data in transit.  
-  - Database connections use SSL to encrypt data between the app and the database.
+- **Data Encryption**  
+  - TLS/HTTPS for all traffic.  
+  - At-rest encryption for the database via the cloud provider.
 
-- **Input Validation**
-  - Every incoming request is validated (e.g., valid email format, password length) to prevent SQL injection or other attacks.
+- **Input Validation & Sanitization**  
+  - Server-side checks on all form data (e.g., KRS submissions, grade inputs).  
+  - Use libraries like Zod or Joi for schema validation.
 
-- **Web Security Best Practices**
-  - Enable **CORS** policies to limit allowed origins.  
-  - Use **CSRF tokens** or same-site cookies to prevent cross-site requests.  
-  - Set secure headers with **Helmet** or a similar middleware.
+- **Environment Variables**  
+  - Secrets (DB credentials, API keys) stored in a secure vault or environment settings on Vercel/AWS.
+
+- **Web Security Best Practices**  
+  - CSRF protection on forms, secure cookies, Content Security Policy (CSP), and regular dependency audits.
 
 ## 8. Monitoring and Maintenance
 
-- **Performance Monitoring**
-  - Integrate **Sentry** or **LogRocket** for real-time crash reporting and performance tracing.  
-  - Use Vercel’s built-in analytics to track request latencies and error rates.
+**Monitoring Tools**  
+- **Logging**: Winston or Pino for structured server logs.  
+- **Application Performance**: Sentry or LogRocket for error tracking and performance metrics.  
+- **Infrastructure Monitoring**: AWS CloudWatch or Datadog for CPU, memory, and network usage.
 
-- **Logging**
-  - Structured logs (JSON) for all API requests and errors, shipped to a log management service like **Datadog** or **Logflare**.
-
-- **Health Checks**
-  - Define a `/health` endpoint that returns a 200 status if the service is up and the database is reachable.
-
-- **Maintenance Strategies**
-  - Automated migrations run on deploy to keep the database schema up to date.  
-  - Scheduled dependency audits and security scans (e.g., `npm audit`).
-  - Regular backups of the database (daily or weekly depending on usage).
+**Maintenance Strategies**  
+- **Automated Backups**: Daily database snapshots with point-in-time recovery.  
+- **Health Checks**: Container health endpoints for automatic restarts.  
+- **Database Migrations**: Versioned migrations via Drizzle ORM.  
+- **CI/CD Pipeline**: GitHub Actions for running tests, linting, and deploying to staging or production.
 
 ## 9. Conclusion and Overall Backend Summary
 
-The backend for **codeguide-starter** is built on Next.js API Routes and Node.js, paired with PostgreSQL for data and optional Redis for caching. It follows a clear layered architecture that keeps code easy to maintain and extend. With RESTful endpoints for authentication and data, secure practices like password hashing and HTTPS, and hosting on Vercel for scalability and global performance, this setup meets the project’s goals for a fast, secure, and developer-friendly foundation. Future enhancements—such as background job queues, advanced monitoring, or richer data models—can be added without disrupting the core structure.
+The "Akademik-Connect" backend provides a solid, scalable foundation for a university academic information system. Key strengths include:
+- A modular, type-safe Next.js + TypeScript architecture.  
+- A robust PostgreSQL schema managed with Drizzle ORM.  
+- Clear separation of roles and portals via route groups and RBAC.  
+- Docker-based environment for consistent development and deployment.  
+- Enterprise-ready hosting, caching, and security practices.
+
+Together, these components ensure that the system is reliable, performant, and easy to extend as new academic features are added. By following the patterns and structures laid out here, developers and administrators can confidently build and maintain a comprehensive campus information portal.

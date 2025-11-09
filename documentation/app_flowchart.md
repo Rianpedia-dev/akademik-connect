@@ -1,14 +1,24 @@
 flowchart TD
-  Start[Landing Page]
-  SignUpPage[Sign Up Page]
-  SignInPage[Sign In Page]
-  AuthAPI[Authentication API Endpoint]
-  DashboardPage[Dashboard Page]
-  Start -->|Select Sign Up| SignUpPage
-  Start -->|Select Sign In| SignInPage
-  SignUpPage -->|Submit Credentials| AuthAPI
-  SignInPage -->|Submit Credentials| AuthAPI
-  AuthAPI -->|Success| DashboardPage
-  AuthAPI -->|Error| SignUpPage
-  AuthAPI -->|Error| SignInPage
-  DashboardPage -->|Click Logout| Start
+  Start[Start]
+  Start --> SignUp[Sign Up]
+  Start --> SignIn[Sign In]
+  SignUp --> SignIn
+  SignIn --> Dashboard[Dashboard]
+  Dashboard --> StudentPortal[Student Portal]
+  Dashboard --> LecturerPortal[Lecturer Portal]
+  Dashboard --> AdminPortal[Admin Portal]
+  StudentPortal --> KRSSubmission[KRS Submission]
+  KRSSubmission --> CourseList[Course List]
+  CourseList --> SubmitKRS[Submit KRS]
+  SubmitKRS --> KRSConfirmation[Confirmation]
+  LecturerPortal --> GradeManagement[Grade Management]
+  GradeManagement --> EnterGrades[Enter Grades]
+  EnterGrades --> SubmitGrades[Submit Grades]
+  SubmitGrades --> GradeConfirmation[Confirmation]
+  AdminPortal --> UserManagement[User Management]
+  UserManagement --> CreateUser[Create User]
+  UserManagement --> EditUser[Edit User]
+  UserManagement --> DeleteUser[Delete User]
+  CreateUser --> AdminConfirmation[Confirmation]
+  EditUser --> AdminConfirmation
+  DeleteUser --> AdminConfirmation
